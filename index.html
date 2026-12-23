@@ -67,41 +67,30 @@
         .tabs .n { font-size: 0.8rem; font-weight: 600; margin-left: 4px; }
         main { max-width: 520px; margin: 0 auto; padding: 12px 12px 24px; }
         .list { background: var(--card); border-radius: 12px; overflow: hidden; }
-        .row {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            width: 100%;
-            min-height: 64px;
-            padding: 10px 14px;
-            border: none;
-            border-bottom: 1px solid var(--line);
-            background: none;
-            color: inherit;
-            font: inherit;
-            text-align: left;
-            cursor: pointer;
-        }
+        .hint { margin: 0 4px 10px; font-size: 0.88rem; color: var(--sub); }
+        .row { padding: 12px 14px 13px; border-bottom: 1px solid var(--line); }
         .row:last-child { border-bottom: none; }
-        .check {
-            flex: none;
-            width: 28px; height: 28px;
-            border: 2px solid var(--done);
-            border-radius: 50%;
-            display: flex; align-items: center; justify-content: center;
-        }
-        .check svg { width: 16px; height: 16px; stroke: #fff; stroke-width: 3; fill: none; visibility: hidden; }
-        .row[aria-checked="true"] .check { background: var(--accent); border-color: var(--accent); }
-        .row[aria-checked="true"] .check svg { visibility: visible; }
-        .body { flex: 1; min-width: 0; }
+        .top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
         .name { font-weight: 700; overflow-wrap: anywhere; }
-        .qty { flex: none; font-size: 1.5rem; font-weight: 800; white-space: nowrap; text-align: right; }
+        .qty { flex: none; font-size: 1.4rem; font-weight: 800; white-space: nowrap; text-align: right; }
         .qty .x { font-size: 0.8em; margin: 0 1px; }
         .qty .single { display: block; font-size: 0.9rem; font-weight: 700; color: var(--sub); }
-        .qty small { font-size: 0.6em; font-weight: 700; margin-left: 1px; }
-        .row[aria-checked="true"] .name,
-        .row[aria-checked="true"] .qty { color: var(--done); text-decoration: line-through; }
-        .row[aria-checked="true"] .single { color: var(--done); }
+        .qty small, .year small { font-size: 0.6em; font-weight: 700; margin-left: 1px; }
+        .marks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 0 -4px; }
+        .mark { width: 44px; height: 44px; padding: 5px; border: none; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+        .mark svg { display: block; width: 34px; height: 34px; padding: 6px; border: 2.5px solid var(--done); border-radius: 50%; stroke: transparent; stroke-width: 3; fill: none; }
+        .mark[aria-pressed="true"] svg { background: var(--accent); border-color: var(--accent); stroke: #fff; }
+        .left { margin-left: 6px; font-size: 0.9rem; font-weight: 700; color: var(--sub); }
+        .row.full .left { color: var(--accent); }
+        .year { overflow-x: auto; background: var(--card); border-radius: 12px; -webkit-overflow-scrolling: touch; }
+        .year table { border-collapse: separate; border-spacing: 0; }
+        .year th, .year td { min-width: 44px; padding: 0 4px; height: 46px; text-align: center; border-bottom: 1px solid var(--line); font-size: 1.05rem; }
+        .year th { font-size: 0.85rem; color: var(--sub); }
+        .year th button { width: 44px; height: 44px; border: none; background: none; color: var(--accent); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+        .year .n1 { position: sticky; left: 0; z-index: 1; width: 122px; min-width: 122px; padding-left: 12px; background: var(--card); text-align: left; font-size: 0.92rem; font-weight: 700; line-height: 1.25; }
+        .year .n2 { position: sticky; left: 122px; z-index: 1; min-width: 62px; background: var(--card); font-weight: 800; border-right: 1px solid var(--line); white-space: nowrap; }
+        .year .now { background: #e4f1ec; }
+        .year i { font-style: normal; color: var(--done); }
         .examples { margin-top: 14px; padding: 12px 14px; background: var(--card); border-radius: 12px; }
         .examples h2 { margin: 0 0 4px; font-size: 1rem; }
         .examples .line { margin: 6px 0; font-weight: 700; }
@@ -118,8 +107,9 @@
             <button id="next" type="button" aria-label="次の月">›</button>
         </div>
         <div class="tabs" role="tablist">
-            <button type="button" role="tab" data-tab="eat" aria-selected="true">食べる<span class="n" id="n-eat"></span></button>
+            <button type="button" role="tab" data-tab="eat" aria-selected="true">使う<span class="n" id="n-eat"></span></button>
             <button type="button" role="tab" data-tab="buy" aria-selected="false">買い足す<span class="n" id="n-buy"></span></button>
+            <button type="button" role="tab" data-tab="year" aria-selected="false">年間の計画</button>
         </div>
     </div>
     <main id="main"></main>
@@ -559,20 +549,32 @@
             document.getElementById('next').disabled = K === 11;
             const list = rows(K);
             const checks = loadChecks();
-            const done = t => list.filter(r => checks[`${K}:${t}:${r.id}`]).length;
-            document.getElementById('n-eat').textContent = `${done('eat')}/${list.length}`;
-            document.getElementById('n-buy').textContent = `${done('buy')}/${list.length}`;
+            const used = (t, r) => Math.min(r.count, checks[`${K}:${t}:${r.id}`] || 0);
+            const all = list.reduce((a, r) => a + r.count, 0), done = t => list.reduce((a, r) => a + used(t, r), 0);
+            document.getElementById('n-eat').textContent = `${done('eat')}/${all}`;
+            document.getElementById('n-buy').textContent = `${done('buy')}/${all}`;
             document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === TAB)));
             const main = document.getElementById('main');
+            if (TAB === 'year') { main.innerHTML = yearHTML(); return; }
             if (!list.length) { main.innerHTML = '<div class="empty">この月はありません</div>'; return; }
-            main.innerHTML = `<div class="list" role="list">${list.map(r => {
-                const on = !!checks[`${K}:${TAB}:${r.id}`];
-                return `<button type="button" class="row" role="checkbox" aria-checked="${on}" data-id="${esc(r.id)}">
-                    <span class="check"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>
-                    <span class="body"><span class="name">${esc(r.name)}</span></span>
-                    <span class="qty">${qtyHTML(r)}</span>
-                </button>`;
+            const word = TAB === 'eat' ? '使った' : '買い足した';
+            main.innerHTML = `<p class="hint">${word}分だけ、○を押してください。もう一度押すと、戻ります。</p><div class="list" role="list">${list.map(r => {
+                const n = used(TAB, r);
+                return `<div class="row${n === r.count ? ' full' : ''}" role="listitem" data-id="${esc(r.id)}">
+                    <div class="top"><span class="name">${esc(r.name)}</span><span class="qty">${qtyHTML(r)}</span></div>
+                    <div class="marks">${Array.from({ length: r.count }, (_, x) => `<button type="button" class="mark" data-n="${x + 1}" aria-pressed="${x < n}" aria-label="${esc(r.name)} ${x + 1}つ目"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></button>`).join('')}<span class="left">${n === r.count ? `全部${word}` : `あと${r.count - n}${esc(r.unit)}`}</span></div>
+                </div>`;
             }).join('')}</div>${TAB === 'eat' && EXAMPLES ? examplesHTML() : ''}`;
+        }
+        function yearHTML() {
+            const sm = Number(PLAN.startDate.split('-')[1]);
+            const items = PLAN.items.filter(i => !i.infant).sort((a, b) => (ROLE[a.role] ?? 9) - (ROLE[b.role] ?? 9));
+            const at = (k, id) => PLAN.months[k].find(e => e.id === id)?.count || 0;
+            const ks = [...Array(12).keys()];
+            return `<p class="hint">備えておく食品の全部と、使う月です。横に動かすと、12か月分を見られます。</p><div class="year"><table>
+                <tr><th class="n1">食品</th><th class="n2">全部で</th>${ks.map(k => `<th class="${k === K ? 'now' : ''}"><button type="button" data-k="${k}">${(sm - 1 + k) % 12 + 1}月</button></th>`).join('')}</tr>
+                ${items.map(i => `<tr><td class="n1">${esc(RollingExamples.label(i))}</td><td class="n2">${qty(i.count, i.unit)}</td>${ks.map(k => `<td class="${k === K ? 'now' : ''}">${at(k, i.id) || '<i>・</i>'}</td>`).join('')}</tr>`).join('')}
+            </table></div>`;
         }
         function examplesHTML() {
             const ex = RollingExamples.forPlan(PLAN, K, COOKING);
@@ -599,17 +601,20 @@
             if (flags.includes('n')) COOKING = 'no';
             if (!text) throw new Error('印刷物の QR コードから開いてください');
             PLAN = PlanCode.decode(text);
-            KEY = 'rolling-viewer:' + hash(text);
+            KEY = 'rolling-viewer2:' + hash(text);
             K = Math.max(0, Math.min(11, initialMonth()));
             document.getElementById('prev').onclick = () => go(K - 1);
             document.getElementById('next').onclick = () => go(K + 1);
             document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { TAB = b.dataset.tab; render(); });
             document.getElementById('main').addEventListener('click', ev => {
-                const row = ev.target.closest('.row');
-                if (!row) return;
-                const checks = loadChecks();
-                const key = `${K}:${TAB}:${row.dataset.id}`;
-                if (checks[key]) delete checks[key]; else checks[key] = 1;
+                const month = ev.target.closest('[data-k]');
+                if (month) { TAB = 'eat'; go(Number(month.dataset.k)); return; }
+                const mark = ev.target.closest('.mark');
+                if (!mark) return;
+                const checks = loadChecks(), n = Number(mark.dataset.n);
+                const key = `${K}:${TAB}:${mark.closest('.row').dataset.id}`, now = checks[key] || 0;
+                checks[key] = n === now ? n - 1 : n;
+                if (!checks[key]) delete checks[key];
                 saveChecks(checks);
                 render();
             });
