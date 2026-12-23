@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex">
+    <title>備蓄の計画</title>
+    <style>
+        :root {
+            --bg: #f2f2f7;
+            --card: #ffffff;
+            --ink: #1c1c1e;
+            --sub: #6b6b70;
+            --line: #e3e3e8;
+            --accent: #1f7a5a;
+            --done: #b8b8bd;
+        }
+        * { box-sizing: border-box; }
+        html { -webkit-text-size-adjust: 100%; }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--ink);
+            font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+            font-size: 17px;
+            line-height: 1.4;
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+        .bar {
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            background: var(--card);
+            border-bottom: 1px solid var(--line);
+            padding-top: env(safe-area-inset-top);
+        }
+        .month {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            max-width: 520px;
+            margin: 0 auto;
+            padding: 6px 4px 2px;
+        }
+        .month h1 { margin: 0; font-size: 1.3rem; font-weight: 800; text-align: center; }
+        .month .when { display: block; font-size: 0.85rem; font-weight: 600; color: var(--accent); }
+        .month button {
+            width: 52px; height: 52px;
+            border: none; background: none; color: var(--ink);
+            font-size: 1.6rem; cursor: pointer;
+        }
+        .month button:disabled { color: var(--done); cursor: default; }
+        .tabs { display: flex; max-width: 520px; margin: 0 auto; }
+        .tabs button {
+            flex: 1;
+            padding: 10px 4px 9px;
+            border: none;
+            border-bottom: 3px solid transparent;
+            background: none;
+            color: var(--sub);
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+        .tabs .n { font-size: 0.8rem; font-weight: 600; margin-left: 4px; }
+        main { max-width: 520px; margin: 0 auto; padding: 12px 12px 24px; }
+        .list { background: var(--card); border-radius: 12px; overflow: hidden; }
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            width: 100%;
+            min-height: 64px;
+            padding: 10px 14px;
+            border: none;
+            border-bottom: 1px solid var(--line);
+            background: none;
+            color: inherit;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+        }
+        .row:last-child { border-bottom: none; }
+        .check {
+            flex: none;
+            width: 28px; height: 28px;
+            border: 2px solid var(--done);
+            border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .check svg { width: 16px; height: 16px; stroke: #fff; stroke-width: 3; fill: none; visibility: hidden; }
+        .row[aria-checked="true"] .check { background: var(--accent); border-color: var(--accent); }
+        .row[aria-checked="true"] .check svg { visibility: visible; }
+        .body { flex: 1; min-width: 0; }
+        .name { font-weight: 700; overflow-wrap: anywhere; }
+        .qty { flex: none; font-size: 1.5rem; font-weight: 800; white-space: nowrap; text-align: right; }
+        .qty .x { font-size: 0.8em; margin: 0 1px; }
+        .qty .single { display: block; font-size: 0.9rem; font-weight: 700; color: var(--sub); }
+        .qty small { font-size: 0.6em; font-weight: 700; margin-left: 1px; }
+        .row[aria-checked="true"] .name,
+        .row[aria-checked="true"] .qty { color: var(--done); text-decoration: line-through; }
+        .row[aria-checked="true"] .single { color: var(--done); }
+        .examples { margin-top: 14px; padding: 12px 14px; background: var(--card); border-radius: 12px; }
+        .examples h2 { margin: 0 0 4px; font-size: 1rem; }
+        .examples .line { margin: 6px 0; font-weight: 700; }
+        .examples .note { margin: 8px 0 0; font-size: 0.85rem; color: var(--sub); }
+        .empty, .error { padding: 32px 16px; text-align: center; color: var(--sub); }
+        .error { color: var(--ink); font-weight: 700; }
+    </style>
+</head>
+<body>
+    <div class="bar">
+        <div class="month">
+            <button id="prev" type="button" aria-label="前の月">‹</button>
+            <h1 id="title"></h1>
+            <button id="next" type="button" aria-label="次の月">›</button>
+        </div>
+        <div class="tabs" role="tablist">
+            <button type="button" role="tab" data-tab="eat" aria-selected="true">食べる<span class="n" id="n-eat"></span></button>
+            <button type="button" role="tab" data-tab="buy" aria-selected="false">買い足す<span class="n" id="n-buy"></span></button>
+        </div>
+    </div>
+    <main id="main"></main>
+    <script>
+(function (root) {
+    'use strict';
+    const VERSION = 1;
+    const TABLE = [
+        ["W001", "保存水 500ml", "本", "drink"],
+        ["W002", "保存水 2L", "本", "drink"],
+        ["W003", "ミネラルウォーター 2L（通常品）", "本", "drink"],
+        ["W004", "保存水 (1L)", "本", "drink"],
+        ["S001", "アルファ米（白飯）", "食", "staple"],
+        ["S002", "アルファ米（味付き）", "食", "staple"],
+        ["S003", "アルファ米（おかゆ）", "食", "staple"],
+        ["S004", "レトルトごはん（パックご飯）", "食", "staple"],
+        ["S005", "レトルトおかゆ", "食", "staple"],
+        ["S006", "缶詰パン", "缶", "staple"],
+        ["S007", "ロングライフパン", "個", "staple"],
+        ["S008", "乾麺（うどん・そうめん・パスタ）", "束", "staple"],
+        ["S009", "カップ麺", "個", "staple"],
+        ["S010", "無洗米", "合", "staple"],
+        ["S011", "シリアル・コーンフレーク", "食", "staple"],
+        ["S012", "クラッカー・乾パン", "袋", "staple"],
+        ["M001", "魚缶詰（サバ味噌煮/水煮）", "缶", "main"],
+        ["M002", "魚缶詰（ツナ）", "缶", "main"],
+        ["M003", "魚缶詰（さんま蒲焼等）", "缶", "main"],
+        ["M004", "肉缶詰（焼き鳥・コンビーフ等）", "缶", "main"],
+        ["M005", "豆缶詰・蒸し豆", "袋", "main"],
+        ["M006", "レトルトカレー（常温可食型）", "袋", "main"],
+        ["M007", "レトルト丼の具（牛丼・親子丼等）", "袋", "main"],
+        ["M008", "レトルトハンバーグ・ミートボール", "袋", "main"],
+        ["M009", "レトルトパスタソース", "袋", "main"],
+        ["M010", "高野豆腐", "枚", "main"],
+        ["V001", "野菜ジュース（長期保存）", "本", "side"],
+        ["V002", "フルーツ缶詰", "缶", "side"],
+        ["V003", "ドライフルーツ", "袋", "side"],
+        ["V004", "乾燥野菜・乾燥わかめ", "袋", "side"],
+        ["V005", "切り干し大根・ひじき等乾物", "袋", "side"],
+        ["V006", "即席みそ汁・フリーズドライスープ", "食", "side"],
+        ["V007", "コーンスープ（粉末/缶）", "食", "side"],
+        ["V008", "梅干し・漬物", "個", "side"],
+        ["V009", "海苔・ふりかけ", "袋", "side"],
+        ["V010", "野菜スープ缶（具入り）", "缶", "side"],
+        ["K001", "ビスケット・クッキー", "袋", "snack"],
+        ["K002", "チョコレート", "枚", "snack"],
+        ["K003", "ようかん", "本", "snack"],
+        ["K004", "飴・キャンディ", "袋", "snack"],
+        ["K005", "ナッツ類", "袋", "snack"],
+        ["K006", "子ども向け菓子（ボーロ・ウエハース等）", "袋", "snack"],
+        ["N001", "栄養補助食品（バランス栄養バー）", "本", "snack"],
+        ["N002", "ゼリー飲料（エネルギー補給型）", "個", "snack"],
+        ["N003", "マルチビタミン等栄養機能食品", "日分", "special"],
+        ["N004", "経口補水液", "本", "special"],
+        ["P001", "乳児用液体ミルク", "本", "special"],
+        ["P002", "乳児用粉ミルク", "缶", "special"],
+        ["P003", "ベビーフード", "食", "special"],
+        ["P004", "アレルギー対応食品", "食", "special"],
+        ["P005", "介護食（区分別レトルト）", "袋", "special"],
+        ["P006", "とろみ調整食品", "包", "special"],
+    ];
+    const INDEX = new Map(TABLE.map((r, i) => [r[0], i]));
+
+    function writer() {
+        const bits = [];
+        const w = {
+            bits,
+            put(value, n) {
+                if (!Number.isInteger(value) || value < 0 || value >= 2 ** n) throw new Error(`値が範囲の外です（${value}）`);
+                for (let i = n - 1; i >= 0; i--) bits.push((value >> i) & 1);
+            },
+            vint(value) {
+                if (!Number.isInteger(value) || value < 0) throw new Error(`数を確かめてください（${value}）`);
+                const groups = [];
+                do { groups.push(value & 7); value = Math.floor(value / 8); } while (value > 0);
+                groups.forEach((g, i) => w.put((i < groups.length - 1 ? 8 : 0) | g, 4));
+            },
+            str(s) {
+                const bytes = Array.from(new TextEncoder().encode(String(s)));
+                w.vint(bytes.length);
+                bytes.forEach(b => w.put(b, 8));
+            },
+        };
+        return w;
+    }
+    function reader(bits) {
+        let pos = 0;
+        const r = {
+            get(n) {
+                if (pos + n > bits.length) throw new Error('データが途中で切れています');
+                let v = 0;
+                for (let i = 0; i < n; i++) v = v * 2 + bits[pos++];
+                return v;
+            },
+            vint() {
+                let v = 0, scale = 1, g;
+                do { g = r.get(4); v += (g & 7) * scale; scale *= 8; } while (g & 8);
+                return v;
+            },
+            str() {
+                const n = r.vint();
+                const bytes = new Uint8Array(n);
+                for (let i = 0; i < n; i++) bytes[i] = r.get(8);
+                return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+            },
+            get pos() { return pos; },
+        };
+        return r;
+    }
+    function crc8(bits) {
+        let c = 0;
+        for (const b of bits) {
+            const top = ((c >> 7) & 1) ^ b;
+            c = (c << 1) & 0xff;
+            if (top) c ^= 0x07;
+        }
+        return c;
+    }
+    const DIGITS = 4, CHUNK = 13;
+    function bitsToDigits(bits) {
+        let out = '';
+        for (let i = 0; i < bits.length; i += CHUNK) {
+            let v = 0;
+            for (let j = 0; j < CHUNK; j++) v = v * 2 + (bits[i + j] || 0);
+            out += String(v).padStart(DIGITS, '0');
+        }
+        return out;
+    }
+    function digitsToBits(text) {
+        if (!/^\d+$/.test(text) || text.length % DIGITS) throw new Error('URL の形が違います');
+        const bits = [];
+        for (let i = 0; i < text.length; i += DIGITS) {
+            const v = Number(text.slice(i, i + DIGITS));
+            if (v >= 2 ** CHUNK) throw new Error('URL の形が違います');
+            for (let j = CHUNK - 1; j >= 0; j--) bits.push((v >> j) & 1);
+        }
+        return bits;
+    }
+
+    function sizesOf(plan) {
+        const H = plan.household;
+        const people = H.adults + H.children;
+        const inPortions = new Set((plan.portions || []).flatMap(m => Object.keys(m || {})));
+        const rec = plan.recipients || {};
+        return new Map(plan.items.map(it => {
+            if (it.infant || !plan.portions) return [it.id, 0];
+            if (Object.prototype.hasOwnProperty.call(rec, it.id)) return [it.id, Number.isInteger(rec[it.id]) ? rec[it.id] : 0];
+            return [it.id, inPortions.has(it.id) ? people : 0];
+        }));
+    }
+    function portionsOf(months, sizes) {
+        return months.map(m => {
+            const o = {};
+            m.forEach(e => { const s = sizes.get(e.id); if (s) o[e.id] = [Math.floor(e.count / s), e.count % s]; });
+            return o;
+        });
+    }
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const sortKeys = ps => ps.map(o => Object.fromEntries(Object.keys(o || {}).sort().map(k => [k, o[k]])));
+
+    function encode(plan) {
+        const H = plan.household;
+        const m = /^(\d{4})-(\d{2})-01$/.exec(plan.startDate || '');
+        if (!m) throw new Error('開始月を確かめてください');
+        if (!Array.isArray(plan.months) || plan.months.length !== 12) throw new Error('12か月の割り振りがありません');
+        const w = writer();
+        w.put(VERSION, 4);
+        w.put(Number(m[1]) - 2020, 7);
+        w.put(Number(m[2]) - 1, 4);
+        w.put(H.adults, 4); w.put(H.children, 4); w.put(H.infants || 0, 4);
+        w.put(H.days, 5); w.put((H.weekNumber || 1) - 1, 2); w.put(H.weekDay || 0, 3);
+        const sizes = sizesOf(plan);
+        if (plan.portions && !same(sortKeys(portionsOf(plan.months, sizes)), sortKeys(plan.portions))) {
+            throw new Error('家族分の組（portions）を対象人数から作り直せません');
+        }
+        w.vint(plan.items.length);
+        plan.items.forEach(it => {
+            const custom = /^C(\d+)$/.exec(it.id);
+            w.put(custom ? 1 : 0, 1);
+            if (custom) {
+                w.vint(Number(custom[1])); w.str(it.name); w.str(it.unit);
+            } else {
+                const i = INDEX.get(it.id);
+                if (i === undefined) throw new Error(`表にない品目です（${it.id}）`);
+                const override = TABLE[i][1] !== it.name || TABLE[i][2] !== it.unit;
+                w.put(i, 6); w.put(override ? 1 : 0, 1);
+                if (override) { w.str(it.name); w.str(it.unit); }
+            }
+            w.vint(it.count);
+            w.put(it.infant ? 1 : 0, 1);
+            w.vint(sizes.get(it.id));
+        });
+        const regular = plan.items.filter(it => !it.infant);
+        const known = new Set(regular.map(it => it.id));
+        plan.months.forEach(month => {
+            if (month.some(e => !known.has(e.id)) || new Set(month.map(e => e.id)).size !== month.length) {
+                throw new Error('月の行に確定リストにない品目か重複があります');
+            }
+            const byId = new Map(month.map(e => [e.id, e.count]));
+            regular.forEach(it => {
+                const has = byId.has(it.id);
+                w.put(has ? 1 : 0, 1);
+                if (has) w.vint(byId.get(it.id));
+            });
+        });
+        w.put(crc8(w.bits), 8);
+        const text = bitsToDigits(w.bits);
+        if (!same(decode(text), normalize(plan))) throw new Error('符号化した計画を読み戻すと一致しません');
+        return text;
+    }
+
+    function decode(text) {
+        const bits = digitsToBits(text);
+        const r = reader(bits);
+        if (r.get(4) !== VERSION) throw new Error('この URL の版には対応していません');
+        const year = 2020 + r.get(7), month = r.get(4) + 1;
+        const household = { adults: r.get(4), children: r.get(4), infants: r.get(4), days: r.get(5), weekNumber: r.get(2) + 1, weekDay: r.get(3) };
+        const people = household.adults + household.children;
+        const items = [], sizes = new Map(), recipients = {};
+        const n = r.vint();
+        for (let i = 0; i < n; i++) {
+            let id, name, unit, role;
+            if (r.get(1)) {
+                id = 'C' + r.vint(); name = r.str(); unit = r.str(); role = 'manual';
+            } else {
+                const row = TABLE[r.get(6)];
+                if (!row) throw new Error('表にない品目の番号です');
+                [id, name, unit, role] = row;
+                if (r.get(1)) { name = r.str(); unit = r.str(); }
+            }
+            const count = r.vint(), infant = !!r.get(1), size = r.vint();
+            items.push({ id, name, unit, count, infant, isTotal: true, role });
+            sizes.set(id, size);
+            if (size && size !== people) recipients[id] = size;
+        }
+        const regular = items.filter(it => !it.infant);
+        const months = [];
+        for (let k = 0; k < 12; k++) {
+            const row = [];
+            regular.forEach(it => { if (r.get(1)) row.push({ id: it.id, count: r.vint() }); });
+            months.push(row);
+        }
+        const body = bits.slice(0, r.pos);
+        if (r.get(8) !== crc8(body)) throw new Error('URL の一部が欠けているか、変わっています');
+        if (bits.slice(r.pos).some(b => b)) throw new Error('URL の形が違います');
+        regular.forEach(it => {
+            const total = months.reduce((s, m) => s + (m.find(e => e.id === it.id)?.count || 0), 0);
+            if (total !== it.count) throw new Error('月の数の合計が総数と合いません');
+        });
+        const anySize = [...sizes.values()].some(Boolean);
+        return {
+            version: 2,
+            startDate: `${year}-${String(month).padStart(2, '0')}-01`,
+            household, items, months,
+            portions: anySize ? portionsOf(months, sizes) : undefined,
+            recipients,
+        };
+    }
+
+    function normalize(plan) {
+        const H = plan.household;
+        const sizes = sizesOf(plan);
+        const people = H.adults + H.children;
+        const regular = plan.items.filter(it => !it.infant);
+        const recipients = {};
+        plan.items.forEach(it => { const s = sizes.get(it.id); if (s && s !== people) recipients[it.id] = s; });
+        const months = plan.months.map(m => regular.filter(it => m.some(e => e.id === it.id))
+            .map(it => ({ id: it.id, count: m.find(e => e.id === it.id).count })));
+        const anySize = [...sizes.values()].some(Boolean);
+        return {
+            version: 2,
+            startDate: plan.startDate,
+            household: { adults: H.adults, children: H.children, infants: H.infants || 0, days: H.days, weekNumber: H.weekNumber || 1, weekDay: H.weekDay || 0 },
+            items: plan.items.map(it => {
+                const i = INDEX.get(it.id);
+                return { id: it.id, name: it.name, unit: it.unit, count: it.count, infant: !!it.infant, isTotal: true, role: i === undefined ? 'manual' : TABLE[i][3] };
+            }),
+            months,
+            portions: anySize ? portionsOf(months, sizes) : undefined,
+            recipients,
+        };
+    }
+
+    const api = { VERSION, TABLE, encode, decode, normalize };
+    if (typeof module === 'object' && module.exports) module.exports = api;
+    else root.PlanCode = api;
+})(globalThis);
+</script>
+    <script>
+(function (root) {
+    'use strict';
+    const FOODS = {
+        S001: ['staple', 'each', true, '白いアルファ米', '食'],
+        S002: ['staple', 'each', true, '味付きアルファ米', '食'],
+        S003: ['staple', 'each', true, 'アルファ米のおかゆ', '食'],
+        S004: ['staple', 'each', true, 'パックご飯', '食'],
+        S005: ['staple', 'each', false, 'レトルトおかゆ', '食'],
+        S006: ['staple', 'each', false, '缶詰パン', '缶'],
+        S007: ['staple', 'each', false, 'ロングライフパン', '個'],
+        S009: ['staple', 'each', true, 'カップ麺', '個'],
+        S012: ['staple', 'shared', false, 'クラッカー・乾パン', '袋'],
+        M001: ['main', 'shared', false, 'サバ缶', '缶'],
+        M002: ['main', 'shared', false, 'ツナ缶', '缶'],
+        M003: ['main', 'shared', false, 'さんま缶', '缶'],
+        M004: ['main', 'shared', false, '肉の缶詰', '缶'],
+        M005: ['main', 'shared', false, '蒸し豆', '袋'],
+        M006: ['main', 'each', false, 'レトルトカレー', '袋'],
+        M007: ['main', 'each', true, '丼の具', '袋'],
+        M008: ['main', 'each', true, 'レトルトハンバーグ', '袋'],
+        M009: ['main', 'each', true, 'パスタソース', '袋'],
+        V001: ['side', 'each', false, '野菜ジュース', '本'],
+        V002: ['side', 'shared', false, 'フルーツ缶', '缶'],
+        V006: ['side', 'each', true, 'みそ汁・スープ', '食'],
+        V007: ['side', 'each', true, 'コーンスープ', '食'],
+        V008: ['side', 'each', false, '梅干し・漬物', '個'],
+        V009: ['side', 'each', false, '海苔・ふりかけ', '袋'],
+        V010: ['side', 'each', false, '野菜スープ缶', '缶'],
+    };
+    const KIND = { S001: 'rice', S004: 'rice', S002: 'seasoned', S003: 'porridge', S005: 'porridge', S006: 'bread', S007: 'bread', S012: 'bread', S009: 'cup' };
+    const SCORE = {
+        rice: { M006: 3, M007: 3, M001: 2, M003: 2, M004: 2, M008: 2, M002: 1, M005: 1 },
+        seasoned: { M001: 2, M002: 2, M003: 2, M004: 2, M005: 2, M008: 1 },
+        porridge: { M001: 2, M002: 1, M003: 1, M005: 1 },
+        bread: { M002: 3, M004: 3, M008: 2, M005: 1, M006: 1 },
+        cup: {},
+    };
+    const EXTRA = { K001: 'ビスケット', N001: '栄養バー', N002: 'ゼリー飲料', W004: '保存水' };
+    const LABELS = { ...Object.fromEntries(Object.entries(FOODS).map(([id, f]) => [id, f[3]])), ...EXTRA, W004: '保存水1L' };
+    const label = item => (Object.hasOwn(LABELS, item.id) ? LABELS[item.id] : item.name);
+    const RICE_TOPPING = ['M006', 'M007'];
+
+    function forPlan(plan, k, cooking) {
+        const people = plan.household.adults + plan.household.children, parts = (plan.portions || [])[k] || {}, own = plan.recipients || {};
+        api.TITLE = `使い方の例（${people}人分）`;
+        const staples = [], mains = [], sides = [], others = [];
+        for (const { id, count } of plan.months[k]) {
+            const item = plan.items.find(i => i.id === id), f = Object.hasOwn(FOODS, id) ? FOODS[id] : null;
+            const size = parts[id] ? own[id] || people : 0;
+            const food = { id, size, unit: f ? f[4] : item.unit,
+                name: id === 'M006' && cooking === 'no' ? '常温で食べられるカレー' : f ? f[3] : EXTRA[id] || item.name };
+            const group = f && !(id === 'V002' && people === 1) ? { staple: staples, main: mains, side: sides }[f[0]] : others;
+            const step = group === others ? count : size || (group === staples ? count : 1);
+            for (let left = count; left > 0; left -= step) group.push({ ...food, count: Math.min(step, left) });
+        }
+
+        const pairs = [];
+        staples.forEach((s, i) => mains.forEach((m, j) => {
+            const score = (SCORE[KIND[s.id]] || {})[m.id] || 0;
+            if (score > 0) pairs.push({ i, j, score });
+        }));
+        pairs.sort((a, b) => b.score - a.score || a.i - b.i || a.j - b.j);
+        const usedS = new Set(), usedM = new Set(), meals = [];
+        for (const { i, j } of pairs) {
+            if (usedS.has(i) || usedM.has(j)) continue;
+            usedS.add(i); usedM.add(j);
+            meals.push({ lead: '', foods: [staples[i], mains[j]] });
+        }
+        staples.forEach((s, i) => { if (!usedS.has(i)) meals.push({ lead: '普段の主食の代わりに', foods: [s] }); });
+        const rest = [];
+        mains.forEach((m, j) => {
+            if (usedM.has(j)) return;
+            if (m.size) return meals.push({ lead: cooking !== 'no' && RICE_TOPPING.includes(m.id) ? '普段のご飯に' : '普段の食事に', foods: [m] });
+            const same = rest.find(x => x.id === m.id);
+            if (same) same.count += m.count; else rest.push({ ...m });
+        });
+        if (rest.length) meals.push({ lead: '普段の食事に', foods: rest });
+        for (const s of sides) {
+            if (!meals.length) meals.push({ lead: '普段の食事に', foods: [] });
+            const open = meals.filter(m => !m.foods.some(f => f.id === s.id));
+            (open.length ? open : meals).reduce((a, b) => b.foods.length < a.foods.length ? b : a).foods.push(s);
+        }
+
+        const amount = f => `${f.name}${f.count}${f.unit}${Object.hasOwn(FOODS, f.id) && !f.size && people > 1 ? `（${people}人で）` : ''}`;
+        const row = (no, lead, foods, sep) => {
+            const gap = f => lead && Object.hasOwn(FOODS, f.id) && FOODS[f.id][0] === 'side' ? `　${sep}　` : sep;
+            const body = foods.map((f, i) => (i ? gap(f) : '') + amount(f)).join('');
+            return { no, lead, items: foods.map(f => ({ id: f.id, count: f.count })), body, text: `${no}　${lead ? lead + ' ' : ''}${body}` };
+        };
+        const out = meals.map((m, i) => row(`${i + 1}回目`, m.lead, m.foods, '＋'));
+        if (others.length) out.push(row('ほかに', '', others, '、'));
+        return out;
+    }
+    const api = { forPlan, label, LABELS, TITLE: '使い方の例', NOTE: '', FOODS, SCORE, KIND };
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+    else root.RollingExamples = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+    <script>
+        'use strict';
+        const ROLE = { staple: 0, main: 1, side: 2, snack: 3, drink: 4, special: 5, manual: 6 };
+        const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+        const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+        const qty = (n, unit) => `${n}<small>${esc(unit)}</small>`;
+        let PLAN = null, COOKING = 'any', KEY = '', K = 0, TAB = 'eat';
+        let EXAMPLES = false;
+
+        function hash(s) {
+            let h = 2166136261;
+            for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+            return (h >>> 0).toString(36);
+        }
+        function loadChecks() {
+            try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; }
+        }
+        function saveChecks(c) {
+            try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) { /* 保存できなくても表示は続ける */ }
+        }
+
+        function rows(k) {
+            const parts = (PLAN.portions && PLAN.portions[k]) || {};
+            const people = PLAN.household.adults + PLAN.household.children;
+            return PLAN.months[k].filter(e => e.count > 0).map(e => {
+                const it = PLAN.items.find(i => i.id === e.id);
+                const size = PLAN.recipients[e.id] || people;
+                const p = parts[e.id];
+                const ok = p && p[0] * size + p[1] === e.count;
+                return { id: e.id, name: RollingExamples.label(it), unit: it.unit, count: e.count, role: it.role, sets: ok ? p[0] : 0, loose: ok ? p[1] : 0, size: ok ? size : 0 };
+            }).sort((a, b) => (ROLE[a.role] ?? 9) - (ROLE[b.role] ?? 9));
+        }
+        function qtyHTML(r) {
+            if (!(r.size > 1 && r.sets)) return qty(r.count, r.unit);
+            const sets = r.sets > 1 ? `<span class="x">×</span>${r.sets}` : '';
+            const single = r.loose ? `<span class="single">＋単品${r.loose}${esc(r.unit)}</span>` : '';
+            return `${qty(r.size, r.unit)}${sets}${single}`;
+        }
+        function dayOf(year, month) {
+            const H = PLAN.household;
+            const first = new Date(year, month, 1).getDay();
+            const d = 1 + ((H.weekDay - first + 7) % 7) + 7 * (H.weekNumber - 1);
+            return `${month + 1}月${d}日（${WEEK[H.weekDay]}）`;
+        }
+        function render() {
+            const [sy, sm] = PLAN.startDate.split('-').map(Number);
+            const year = sy + Math.floor((sm - 1 + K) / 12), month = (sm - 1 + K) % 12;
+            document.getElementById('title').innerHTML = `${year}年${month + 1}月<span class="when">${dayOf(year, month)}</span>`;
+            document.getElementById('prev').disabled = K === 0;
+            document.getElementById('next').disabled = K === 11;
+            const list = rows(K);
+            const checks = loadChecks();
+            const done = t => list.filter(r => checks[`${K}:${t}:${r.id}`]).length;
+            document.getElementById('n-eat').textContent = `${done('eat')}/${list.length}`;
+            document.getElementById('n-buy').textContent = `${done('buy')}/${list.length}`;
+            document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === TAB)));
+            const main = document.getElementById('main');
+            if (!list.length) { main.innerHTML = '<div class="empty">この月はありません</div>'; return; }
+            main.innerHTML = `<div class="list" role="list">${list.map(r => {
+                const on = !!checks[`${K}:${TAB}:${r.id}`];
+                return `<button type="button" class="row" role="checkbox" aria-checked="${on}" data-id="${esc(r.id)}">
+                    <span class="check"><svg viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></svg></span>
+                    <span class="body"><span class="name">${esc(r.name)}</span></span>
+                    <span class="qty">${qtyHTML(r)}</span>
+                </button>`;
+            }).join('')}</div>${TAB === 'eat' && EXAMPLES ? examplesHTML() : ''}`;
+        }
+        function examplesHTML() {
+            const ex = RollingExamples.forPlan(PLAN, K, COOKING);
+            if (!ex.length) return '';
+            return `<section class="examples"><h2>${RollingExamples.TITLE}</h2>${ex.map(e => `<p class="line">${esc(e.text)}</p>`).join('')}<p class="note">${RollingExamples.NOTE}</p></section>`;
+        }
+        function go(k) {
+            K = Math.max(0, Math.min(11, k));
+            render();
+            window.scrollTo(0, 0);
+        }
+
+        function initialMonth() {
+            const k = new URLSearchParams(location.search).get('k');
+            if (k !== null && /^\d+$/.test(k)) return Number(k);
+            const [sy, sm] = PLAN.startDate.split('-').map(Number);
+            const now = new Date();
+            return (now.getFullYear() - sy) * 12 + (now.getMonth() + 1 - sm);
+        }
+
+        try {
+            const [, flags, text] = /^([en]*)(.*)$/s.exec(decodeURIComponent(location.hash.slice(1)));
+            EXAMPLES = flags.includes('e');
+            if (flags.includes('n')) COOKING = 'no';
+            if (!text) throw new Error('印刷物の QR コードから開いてください');
+            PLAN = PlanCode.decode(text);
+            KEY = 'rolling-viewer:' + hash(text);
+            K = Math.max(0, Math.min(11, initialMonth()));
+            document.getElementById('prev').onclick = () => go(K - 1);
+            document.getElementById('next').onclick = () => go(K + 1);
+            document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { TAB = b.dataset.tab; render(); });
+            document.getElementById('main').addEventListener('click', ev => {
+                const row = ev.target.closest('.row');
+                if (!row) return;
+                const checks = loadChecks();
+                const key = `${K}:${TAB}:${row.dataset.id}`;
+                if (checks[key]) delete checks[key]; else checks[key] = 1;
+                saveChecks(checks);
+                render();
+            });
+            render();
+        } catch (e) {
+            document.querySelector('.bar').hidden = true;
+            document.getElementById('main').innerHTML = `<div class="error">${esc(e.message)}</div>`;
+        }
+    </script>
+</body>
+</html>
