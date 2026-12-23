@@ -436,8 +436,8 @@
         bread: { M002: 3, M004: 3, M008: 2, M005: 1, M006: 1 },
         cup: {},
     };
-    const EXTRA = { K001: 'ビスケット', N001: '栄養バー', N002: 'ゼリー飲料', W004: '保存水' };
-    const LABELS = { ...Object.fromEntries(Object.entries(FOODS).map(([id, f]) => [id, f[3]])), ...EXTRA, W004: '保存水1L' };
+    const EXTRA = { K001: 'ビスケット', N001: '栄養バー', N002: 'ゼリー飲料', W002: '保存水', W004: '保存水' };
+    const LABELS = { ...Object.fromEntries(Object.entries(FOODS).map(([id, f]) => [id, f[3]])), ...EXTRA, W002: '保存水2L', W004: '保存水1L' };
     const label = item => (Object.hasOwn(LABELS, item.id) ? LABELS[item.id] : item.name);
     const RICE_TOPPING = ['M006', 'M007'];
 
